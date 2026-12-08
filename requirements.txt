@@ -1,0 +1,8 @@
+# torch s'installe à part (voir scripts/setup_server.sh) pour choisir la bonne build CUDA
+point-transformer-v3>=0.1.2
+numpy>=1.26
+pyyaml>=6.0
+pillow>=10.0
+tqdm>=4.66
+matplotlib>=3.8
+transformers>=4.40   # seulement si dino.backend=hf

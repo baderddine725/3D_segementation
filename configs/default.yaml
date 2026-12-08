@@ -1,0 +1,42 @@
+# Anchored by 2D — configuration par défaut (nuScenes-mini + lidarseg, GPU A40 24 Go)
+# Toute clé peut être surchargée en ligne de commande :  --set train.epochs=10 model.mode=concat_fov
+
+data:
+  nusc_root: /home/guesmi/data/nuscenes   # nuScenes-mini + lidarseg-mini (trainval complet : /home/guesmi/data/nuscenes_full)
+  version: v1.0-mini
+  cache_dir: ./cache                 # sortie du prétraitement (un .npz par échantillon)
+  grid_size: 0.05                    # voxel (m), comme la config nuScenes de Pointcept
+  num_workers: 6
+  occlusion:                         # z-buffer : un point caché à la caméra ne prend pas ses features DINOv2
+    enabled: true
+    bin_px: 8                        # taille de case (pixels de l'image 1600x900)
+    rel_tol: 0.10                    # gardé si profondeur <= z_min·(1+rel_tol) + abs_tol
+    abs_tol: 0.5
+
+dino:
+  backend: hub                       # hub (torch.hub facebookresearch/dinov2) | hf (transformers) | dummy (tests seulement)
+  model: dinov2_vits14               # dinov2_vits14 (384 d) | dinov2_vitb14 (768 d)
+  image_h: 448                       # multiple de 14
+  image_w: 798                       # multiple de 14 (~ ratio 16:9 des caméras nuScenes)
+  batch_cams: 6
+
+model:
+  backbone: ptv3                     # ptv3 | mlp (sonde par point, niveau 1)
+  mode: lidar                        # lidar | concat | concat_fov | gated
+  dino_proj_dim: 64                  # DINOv2 -> 64 d avant fusion (mêmes dimensions pour toutes les variantes)
+  modality_dropout: 0.0              # proba. de couper les caméras pour un échantillon entier pendant l'entraînement
+  drop_path: 0.3
+
+train:
+  epochs: 50
+  batch_size: 4
+  lr: 0.002
+  block_lr_scale: 0.1                # blocs transformer PTv3 à lr × 0.1 (recette Pointcept)
+  weight_decay: 0.005
+  lovasz_weight: 1.0
+  eval_every: 5
+  seed: 0
+  amp: true
+  resume: true                       # reprend depuis runs/<run>/last.pt si le processus a été tué
+  out_dir: ./runs
+  run_name: null                     # par défaut : {backbone}_{mode}_s{seed}

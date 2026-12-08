@@ -1,0 +1,17 @@
+.venv/
+cache/
+runs/
+figures/
+*.log
+__pycache__/
+runs_unstable_lr/
+gpu_usage.log
+evals_range/
+figures_range/
+runs_mdsweep/
+figures_mdsweep/
+cache_trainval/
+runs_scale/
+figures_scale/
+evals_test.log
+prefetch_trainval.log

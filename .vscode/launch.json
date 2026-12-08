@@ -1,0 +1,17 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {"name": "Smoke: preprocess (faux nuScenes)", "type": "debugpy", "request": "launch",
+     "program": "tools/preprocess.py", "console": "integratedTerminal",
+     "args": ["--set", "data.nusc_root=/tmp/a2d_smoke/nusc", "data.cache_dir=/tmp/a2d_smoke/cache", "dino.backend=dummy"]},
+    {"name": "Train: PTv3 lidar (debug 1 epoch)", "type": "debugpy", "request": "launch",
+     "program": "train.py", "console": "integratedTerminal",
+     "args": ["--set", "model.mode=lidar", "train.epochs=1", "data.num_workers=0"]},
+    {"name": "Train: PTv3 concat_fov (debug 1 epoch)", "type": "debugpy", "request": "launch",
+     "program": "train.py", "console": "integratedTerminal",
+     "args": ["--set", "model.mode=concat_fov", "train.epochs=1", "data.num_workers=0"]},
+    {"name": "Evaluate: run courant", "type": "debugpy", "request": "launch",
+     "program": "evaluate.py", "console": "integratedTerminal",
+     "args": ["--run", "runs/ptv3_lidar_s0"]}
+  ]
+}
