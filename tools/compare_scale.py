@@ -41,6 +41,16 @@ def mean(rs, getter):
     return 100 * float(np.mean(v)) if v else float("nan")
 
 
+def std(rs, getter):
+    v = [getter(r) for r, _ in rs]
+    v = [x for x in v if x is not None]
+    return 100 * float(np.std(v, ddof=1)) if len(v) > 1 else None
+
+
+def pm(m, sd):
+    return f"{m:.2f}" if sd is None else f"{m:.2f}±{sd:.2f}"
+
+
 def block(label, d: Path, seeds, scene_ci: bool):
     ra, rc = runs(d, A, seeds), runs(d, C, seeds)
     if not ra or not rc:
@@ -54,6 +64,7 @@ def block(label, d: Path, seeds, scene_ci: bool):
         "label": label, "seeds": sorted(common), "n_val": int(ca.shape[0]),
         "n_scenes": len(set(ra[0][1]["scene"].tolist())) if "scene" in ra[0][1].files else None,
         "A": mean(ra, lambda r: r["normal"]["miou"]), "C": mean(rc, lambda r: r["normal"]["miou"]),
+        "A_sd": std(ra, lambda r: r["normal"]["miou"]), "C_sd": std(rc, lambda r: r["normal"]["miou"]),
         "C_off": mean(rc, lambda r: r["cameras_off"]["miou"]),
         "A_in": mean(ra, lambda r: r["normal"]["miou_in_fov"]), "C_in": mean(rc, lambda r: r["normal"]["miou_in_fov"]),
         "A_out": mean(ra, lambda r: r["normal"]["miou_out_fov"]),
@@ -81,14 +92,17 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     rows = [block("mini (8 sc. train / 2 sc. val), seed 0", Path(args.mini), {0}, False),
             block("mini (8 / 2), 3 seeds", Path(args.mini), None, False),
-            block("85 sc. train / 25 sc. val, seed 0", Path(args.scale), {0}, True)]
+            block("85 sc. train / 25 sc. val, seed 0", Path(args.scale), {0}, True),
+            block("85 sc. train / 25 sc. val, 3 seeds", Path(args.scale), {0, 1, 2}, True)]
+    if rows[-1] and len(rows[-1]["seeds"]) < 2:
+        rows[-1] = None
     rows = [r for r in rows if r]
     md = ["# mini vs sous-ensemble 85 scènes — A (LiDAR seul) vs C (concat_fov + modality dropout 0.2)", "",
           "| Données | Seeds | Nuages val | A mIoU | C mIoU | Δ C−A [IC 95 %, par nuage] | Δ [IC 95 %, par scène] "
           "| C caméras coupées | Δ C coupées − A | A / C dans FOV | A / C hors FOV |",
           "|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
-        md.append(f"| {r['label']} | {','.join(map(str, r['seeds']))} | {r['n_val']} | {r['A']:.2f} | {r['C']:.2f} | "
+        md.append(f"| {r['label']} | {','.join(map(str, r['seeds']))} | {r['n_val']} | {pm(r['A'], r['A_sd'])} | {pm(r['C'], r['C_sd'])} | "
                   f"{fmt_delta(r['d'])} | {fmt_delta(r['d_scene']) if r['d_scene'] else '– (2 scènes)'} | "
                   f"{r['C_off']:.2f} | {fmt_delta(r['d_off'])} | {r['A_in']:.1f} / {r['C_in']:.1f} | "
                   f"{r['A_out']:.1f} / {r['C_out']:.1f} |")

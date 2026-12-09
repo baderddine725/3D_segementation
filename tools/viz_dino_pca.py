@@ -61,12 +61,12 @@ def main():
     u, v = ((uv[:, 0] + 1) * W - 1) / 2, ((uv[:, 1] + 1) * H - 1) / 2
     axs[0].imshow(img)
     axs[0].scatter(u, v, c=rgb[sel], s=1.2, linewidths=0)
-    axs[0].set_title("(a) ACP des features DINOv2, projetées sur CAM_FRONT")
+    axs[0].set_title("(a) PCA of DINOv2 features, projected LiDAR points on CAM_FRONT")
     axs[1].scatter(xy[m, 0], xy[m, 1], c=rgb[m], s=0.3, linewidths=0)
-    axs[1].set_title("(b) Même ACP sur le nuage (gris = hors champ)")
+    axs[1].set_title("(b) Same PCA on the point cloud (grey = outside camera FOV)")
     col = np.where((gt == IGNORE)[:, None], 0.85, CLASS_RGB[np.minimum(gt, 15)])
     axs[2].scatter(xy[m, 0], xy[m, 1], c=col[m], s=0.3, linewidths=0)
-    axs[2].set_title("(c) Vérité terrain lidarseg")
+    axs[2].set_title("(c) lidarseg ground truth")
     for ax in axs:
         ax.set_xticks([])
         ax.set_yticks([])

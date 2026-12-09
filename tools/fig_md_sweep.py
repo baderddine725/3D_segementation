@@ -33,6 +33,7 @@ def main():
     ap.add_argument("--point", action="append", required=True, help="p=dossier")
     ap.add_argument("--lidar", required=True)
     ap.add_argument("--out", default="figures_mdsweep")
+    ap.add_argument("--label", default="nuScenes-mini, seed 0")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -50,7 +51,7 @@ def main():
                     "d_off": bootstrap_delta(c["cameras_off"], lc["normal"])})
     pts.sort(key=lambda x: x["p"])
 
-    md = [f"Balayage modality dropout — PTv3 concat_fov, nuScenes-mini, seed 0 (last.pt). "
+    md = [f"Balayage modality dropout — PTv3 concat_fov, {args.label} (last.pt). "
           f"LiDAR seul (seed 0) : {base:.2f} mIoU.", "",
           "| p | mIoU caméras | Δ vs LiDAR [IC 95 %] | mIoU caméras coupées | Δ coupées vs LiDAR [IC 95 %] "
           "| dans FOV | hors FOV | source |", "|---|---|---|---|---|---|---|---|"]
@@ -68,14 +69,14 @@ def main():
         ax.annotate(f"p = {x['p']:.1f}", (x["off"], x["on"]), textcoords="offset points", xytext=(8, -14),
                     color=TEXT, fontsize=10)
     ax.axhline(base, color=VARIANT_COLOR["lidar"], linestyle="--", linewidth=1.5,
-               label=f"LiDAR seul ({base:.1f})")
+               label=f"LiDAR only ({base:.1f})")
     ax.axvline(base, color=VARIANT_COLOR["lidar"], linestyle="--", linewidth=1.5)
-    ax.set_xlabel("mIoU val, caméras coupées (%)")
-    ax.set_ylabel("mIoU val, caméras présentes (%)")
+    ax.set_xlabel("val mIoU, cameras off (%)")
+    ax.set_ylabel("val mIoU, cameras on (%)")
     ax.grid(True, color=GRID, linewidth=0.6)
     ax.set_axisbelow(True)
     ax.legend(frameon=False, loc="lower right")
-    ax.set_title("Modality dropout : précision vs robustesse", color=TEXT, loc="left")
+    ax.set_title("Modality dropout: accuracy vs. robustness", color=TEXT, loc="left")
     fig.tight_layout()
     fig.savefig(out / "fig_md_sweep.png", dpi=150)
     plt.close(fig)

@@ -15,3 +15,6 @@ runs_scale/
 figures_scale/
 evals_test.log
 prefetch_trainval.log
+run_seeds.log
+figures_scale_mdsweep/
+.vscode/

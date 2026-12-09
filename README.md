@@ -1,121 +1,160 @@
-# Anchored by 2D — segmentation 3D LiDAR guidée par des features DINOv2
+# Anchored by 2D — LiDAR semantic segmentation guided by frozen DINOv2 features
 
-Comparaison contrôlée sur nuScenes-lidarseg : **même backbone (PTv3), mêmes données, même budget**,
-avec ou sans features DINOv2 gelées projetées sur les points.
+**Does a frozen 2D foundation model help a 3D LiDAR segmentation network?**
+This project answers that with a controlled study on nuScenes-lidarseg: same backbone
+(Point Transformer V3, trained from scratch), same data, same training budget, with and without
+frozen DINOv2 image features projected onto the LiDAR points.
 
-| Run | Mode | Entrée du backbone |
+![Qualitative result](assets/qualitative.png)
+<sub>One validation frame (85-scene setting), bird's-eye view. Left to right: ground truth, LiDAR-only
+PTv3, PTv3 + DINOv2 + FOV flag, and the points the fusion fixed (green) or broke (red).</sub>
+
+## Key results
+
+| | LiDAR only | + DINOv2 (fusion) | Gain [95% CI] |
+|---|---|---|---|
+| nuScenes-mini (8 train / 2 val scenes), 3 seeds | 48.9 ± 0.9 | 60.2 ± 0.7 | **+11.3** [+9.8, +12.7] |
+| 85 train / 25 val scenes (official trainval splits), 3 seeds | 56.9 ± 0.2 | 65.9 ± 1.9 | **+8.7** [+6.3, +11.7] (scene-level) |
+
+<sub>val mIoU (%), final checkpoint, mean ± std over seeds. Fusion = `concat_fov` with modality dropout 0.2.</sub>
+
+- **+9 to +11 mIoU from frozen 2D features.** The gain holds when training data grows 10×.
+  It shrinks a little but stays well above zero, with CIs computed over 25 held-out scenes.
+- **The gain comes from small and rare classes:** motorcycle +35, traffic cone +24, bicycle +23,
+  bus +17 IoU points.
+- **Cameras matter most far away.** With 85 scenes, fusion adds +4.8 mIoU within 20 m but
+  **+14.3 at 20–40 m and +13.3 beyond 40 m**, where LiDAR returns are sparse.
+- **It stays robust when the cameras fail.** A camera-visibility flag plus modality dropout keeps the
+  model close to LiDAR-only performance even with all cameras off. Naive fusion collapses
+  (61 → 18 mIoU).
+- **It isn't just extra parameters:** 46.44 M vs 46.16 M parameters (+0.6%).
+
+<table>
+<tr>
+<td><img src="assets/gain_vs_distance_85.png" alt="Gain vs distance"></td>
+<td><img src="assets/per_class_gain_85.png" alt="Per-class gain"></td>
+</tr>
+<tr>
+<td><sub>The fusion gain grows with distance (85 scenes, 3 seeds).</sub></td>
+<td><sub>Per-class IoU gain over LiDAR-only (85 scenes, 3 seeds).</sub></td>
+</tr>
+</table>
+
+## Method
+
+![DINOv2 features projected on LiDAR](assets/dino_pca.png)
+<sub>(a) PCA of frozen DINOv2 ViT-S/14 features at the projected LiDAR points; (b) the same features
+carried onto the point cloud; (c) ground truth. The 2D features already separate road, sidewalk,
+vegetation and buildings.</sub>
+
+1. **2D features.** Each of the 6 cameras goes through a frozen DINOv2 ViT-S/14 encoder.
+2. **Projection.** Every LiDAR point is projected into each camera, using the ego pose at each
+   camera's timestamp, as in the nuScenes devkit. Its feature is bilinearly sampled from the patch grid.
+3. **Occlusion check.** A z-buffer check drops features for points that the camera can't actually see.
+   The roof-mounted LiDAR sees the ground behind cars; the cameras don't.
+4. **Fusion into PTv3.** The features are reduced to 64 dimensions and fused into the PTv3 input,
+   using one of four fusion modes:
+
+| Variant | Mode | Backbone input |
 |---|---|---|
-| A | `lidar` | xyz + intensité (référence) |
-| B | `concat` | + projection DINOv2 (64 d), fusion précoce |
-| C | `concat_fov` + modality dropout 0.2 | + drapeau « vu par une caméra », robuste à la perte des caméras |
-| C' | `gated` + modality dropout 0.2 | fusion tardive par porte apprise : `f + σ(W[f,g,fov])·g` |
-| D | évaluation de B/C/C' avec caméras coupées | test de robustesse (automatique dans `evaluate.py`) |
+| A | `lidar` | xyz + intensity (baseline) |
+| B | `concat` | + projected DINOv2 features (early fusion) |
+| C | `concat_fov` + modality dropout | + "seen by a camera" flag; all cameras randomly dropped in training |
+| C' | `gated` + modality dropout | late fusion with a learned gate: `f + σ(W[f,g,fov])·g` |
 
-Métriques : mIoU / IoU par classe sur **tous** les points, mIoU **dans / hors** du champ des caméras,
-mIoU caméras coupées. Moyenne ± écart-type sur 3 seeds.
+![Variants on nuScenes-mini](assets/miou_variants_mini.png)
 
-Protocole d'évaluation :
-* checkpoint **final** (`last.pt`, budget fixe) : pas de sélection sur val (nuScenes-mini n'a pas de
-  test séparé) ; le mIoU de `best.pt` est rapporté à part, marqué « biaisé » ;
-* mIoU moyenné sur les **classes présentes dans la vérité terrain** val, identiques pour tous les runs ;
-* gain vs LiDAR seul avec **IC 95 % par bootstrap apparié** sur les nuages val (2 scènes : optimiste) ;
-* test d'**occlusion** (z-buffer, `data.occlusion`) : un point caché à la caméra ne reçoit pas ses
-  features DINOv2 (le LiDAR, sur le toit, voit le sol derrière les voitures, pas la caméra).
+### Accuracy vs. robustness: modality dropout
 
-## Structure
+<img src="assets/modality_dropout_sweep.png" width="480" alt="Modality dropout sweep">
+
+Training with probability *p* of dropping all cameras trades a little accuracy for robustness.
+
+| p | Cameras on | Cameras off | Δ off vs LiDAR-only [95% CI] |
+|---|---|---|---|
+| 0.0 | 61.4 | 18.3 | −29.8 [−31.3, −28.2] |
+| 0.2 | 59.9 | 43.1 | −5.0 [−6.4, −3.7] |
+| 0.5 | 58.2 | 47.9 | **−0.2** [−1.2, +0.9] |
+
+<sub>nuScenes-mini, seed 0. At p = 0.5 the fused model loses nothing compared with LiDAR-only when the cameras are off.</sub>
+
+## Evaluation protocol
+
+These choices are meant to keep the comparison honest:
+
+- **Fixed-budget final checkpoint (`last.pt`)**, with no model selection on val. The best-on-val
+  checkpoint is reported separately and flagged as biased.
+- **mIoU over the classes present in the val ground truth.** The class set is the same for every run.
+- **Paired bootstrap 95% CIs** on the gain over LiDAR-only. They resample val frames, and also
+  resample whole scenes when there are enough of them (25 in the scale experiment).
+- **3 seeds per configuration.** The tables report mean ± std.
+- **Breakdowns:**
+  - inside vs. outside the camera field of view,
+  - by distance (0–20 / 20–40 / >40 m),
+  - with all cameras turned off at test time.
+- **Data scale.** The 85/25 scenes are drawn with a fixed seed from the **official**
+  nuScenes train/val splits, so train and val scenes never mix. The scene lists are in
+  `configs/splits_scale_85_25.json`.
+
+**Scope.** This is not a state-of-the-art claim: the models are trained from scratch on a small subset
+with a short budget. The point is a clean, controlled measurement of what frozen 2D features add.
+
+## Repository layout
 
 ```
 anchored2d/
-  nuscenes.py   lecteur nuScenes minimal (sans devkit), 16 classes, projection LiDAR→caméra
-  dino.py       extracteur DINOv2 gelé (torch.hub | Hugging Face)
-  dataset.py    cache → augmentations, features DINOv2 par point (bilinéaire), voxelisation 5 cm
-  model.py      FusionSegmentor : PTv3 ou MLP + les 4 modes de fusion
-  metrics.py    CE + Lovász, matrice de confusion, IoU
-  engine.py     construction modèle/loaders, évaluation (pleine résolution, in/out FOV)
+  nuscenes.py   minimal nuScenes reader (no devkit), 16 classes, LiDAR→camera projection, z-buffer
+  dino.py       frozen DINOv2 extractor (torch.hub or Hugging Face)
+  dataset.py    cache → augmentations, per-point DINOv2 sampling, 5 cm voxelisation
+  model.py      FusionSegmentor: PTv3 or MLP probe, 4 fusion modes
+  metrics.py    CE + Lovász loss, confusion matrix, IoU
+  engine.py     model/loader builders; full-resolution eval (FOV, distance bins, per-frame confusions)
 tools/
-  preprocess.py       étape 1 : cache .npz (nuage, labels, cartes DINOv2, projection)
-  viz_dino_pca.py     figure 1 : ACP des features DINOv2 sur l'image et le nuage
-  make_figures.py     tableau + figures de la présentation
-  make_fake_nuscenes.py  faux jeu de données pour le smoke test
+  preprocess.py        DINOv2 feature cache (.npz per frame), locked and atomic
+  make_figures.py      tables, bootstrap CIs and figures
+  compare_scale.py     mini vs 85-scene comparison table
+  fig_md_sweep.py      modality-dropout sweep figure
+  make_scale_splits.py 85/25 scene subset from the official splits
+  viz_dino_pca.py      DINOv2 PCA figure
 train.py  evaluate.py
-scripts/  setup_server.sh  check_env.sh  smoke_test.sh  run_all.sh
+scripts/  setup, smoke test, experiment pipelines (resumable, self-restarting)
 configs/default.yaml
+assets/   figures shown in this README
 ```
 
-## Mise en route sur le serveur (VS Code Remote-SSH)
+## Reproduce
 
-1. Dans VS Code : extension **Remote - SSH** → `Remote-SSH: Connect to Host…` → ton serveur.
-2. Copie le dossier `anchored2d/` sur le serveur (glisser-déposer dans l'explorateur VS Code, ou
-   `scp -r anchored2d user@serveur:~/`), puis `File → Open Folder` sur `~/anchored2d`.
-3. Terminal VS Code (il s'ouvre **sur le serveur**) :
-   ```bash
-   bash scripts/setup_server.sh          # venv + torch CUDA + PTv3, puis check_env
-   source .venv/bin/activate
-   bash scripts/smoke_test.sh            # ~2 min, valide tout le pipeline sur des données factices
-   ```
-   Sélectionne l'interpréteur `.venv/bin/python` (Ctrl+Shift+P → Python: Select Interpreter).
-
-### Données (nuScenes-mini + lidarseg-mini)
-
-Sur https://www.nuscenes.org/nuscenes#download (compte gratuit) : **Mini** (`v1.0-mini.tgz`, ~4 Go)
-et **nuScenes-lidarseg → Mini** (`nuScenes-lidarseg-mini-v1.0.tar.bz2`). Décompresse les deux dans le
-même dossier :
 ```bash
-mkdir -p /data/nuscenes && cd /data/nuscenes      # ou ~/data/nuscenes si pas de droits sur /data
-tar -xzf v1.0-mini.tgz && tar -xjf nuScenes-lidarseg-mini-v1.0.tar.bz2
-ls   # → maps  samples  sweeps  v1.0-mini (avec lidarseg.json dedans)  lidarseg
-```
+bash scripts/setup_server.sh && source .venv/bin/activate   # venv, PyTorch (CUDA), PTv3
+bash scripts/smoke_test.sh                                   # ~2 min end-to-end on synthetic data
 
-### Lancer tout (dans tmux, pour survivre à la déconnexion SSH)
-```bash
-tmux new -s a2d
-source .venv/bin/activate
-bash scripts/run_forever.sh   # relance run_all.sh jusqu'au bout (processus tués de l'extérieur), log dans run_all.log
-# (ou une seule passe : bash scripts/run_all.sh 2>&1 | tee -a run_all.log ; NUSC=… pour un autre dossier)
-# Ctrl+B puis D pour détacher ; plus tard : tmux attach -t a2d
-```
-Les résultats arrivent dans `figures/results.md` et `figures/*.png`, mis à jour après chaque run.
-
-### Commandes à la main
-```bash
-python tools/preprocess.py            # data.nusc_root = ~/data/nuscenes (mini) par défaut
+# nuScenes-mini + lidarseg-mini extracted into one folder (default ~/data/nuscenes)
+python tools/preprocess.py
 python train.py    --set model.mode=concat_fov model.modality_dropout=0.2 train.seed=0
 python evaluate.py --run runs/ptv3_concat_fov_md0.2_s0
 python tools/make_figures.py
-python tools/viz_dino_pca.py --index 0
 ```
-Toute clé de `configs/default.yaml` se surcharge avec `--set clé.sous_clé=valeur`.
 
-## Budget temps (A40 24 Go, nuScenes-mini : 323 échantillons train / 81 val)
+Any key in `configs/default.yaml` can be overridden with `--set key.sub=value`.
 
-| Étape | Durée estimée |
+The full study runs unattended in `tmux`. It resumes from `last.pt` after interruptions and
+restarts itself:
+
+```bash
+bash scripts/run_forever.sh scripts/run_all.sh  run_all.log    # mini: 4 variants × 3 seeds + MLP probes
+bash scripts/run_forever.sh scripts/run_next.sh run_next.log   # distance bins, dropout sweep, 85-scene runs
+bash scripts/run_forever.sh scripts/run_seeds.sh run_seeds.log # extra seeds for the 85-scene runs
+```
+
+**Compute.** Everything ran on a single shared NVIDIA A40 (24 GB) at batch size 4:
+
+| Run | Time |
 |---|---|
-| Prétraitement DINOv2 ViT-S/14 | 5–10 min (cache ~3,5 Go) |
-| Sonde MLP ×2 | ~5 min |
-| 1 run PTv3, 50 epochs + éval | ~30–45 min |
-| 4 variantes × 3 seeds | ~6–9 h → à lancer la nuit, seed 0 d'abord |
+| One PTv3 run on mini (50 epochs) | ~35 min |
+| One run on 85 scenes (25 epochs, 3,418 frames) | ~2.5 h |
+| DINOv2 cache for 4,418 frames | 38 GB |
 
-## Dépannage
-
-| Symptôme | Solution |
-|---|---|
-| `CUDA out of memory` | `--set train.batch_size=2` (ou `data.grid_size=0.1`) |
-| Erreur Triton / kernel PTv3 | `export PTV3_CONV_BACKEND=torch PTV3_ATTENTION_BACKEND=sdpa PTV3_LAYER_NORM_BACKEND=torch` |
-| `torch.hub` bloqué (pas d'accès GitHub) | `--set dino.backend=hf` (Hugging Face) |
-| Perte NaN | `--set train.amp=false` ou `train.lr=0.001` |
-| Workers qui plantent / RAM | `--set data.num_workers=2` |
-| `Killed` (SIGKILL externe, serveur partagé) | rien à faire : `train.py` reprend depuis `last.pt`, `run_forever.sh` relance |
-| `lidarseg.json manquant` | lidarseg-mini pas décompressé dans le même dossier que v1.0-mini |
-
-## Ce qu'on peut défendre (et ce qu'on ne prétend pas)
-
-* **Prétention** : à protocole identique, les features DINOv2 projetées améliorent la segmentation
-  LiDAR, surtout là où les caméras voient et pour les petites classes ; le drapeau FOV + modality
-  dropout évite l'effondrement quand les caméras manquent.
-* **Pas de prétention SOTA** : nuScenes-mini (10 scènes), budget court ; les chiffres absolus sont
-  plus bas que les papiers entraînés sur trainval complet.
-* **Questions attendues** : pourquoi DINOv2 gelé (coût, généralisation, isole l'effet) ; points hors
-  champ (mode `concat_fov`, métrique out-FOV) ; erreurs de calibration/synchronisation (projection
-  ego-pose au temps de chaque caméra, comme le devkit) ; « juste plus de paramètres ? » (46,16 M
-  paramètres pour `lidar`, 46,44 M pour `concat_fov` (+0,6 %), 46,20 M pour `gated` (+0,08 %) ; la sonde MLP montre le même effet sans contexte
-  spatial) ; variance (3 seeds, écart-type reporté).
+**Implementation notes:**
+- PTv3 comes from the `point-transformer-v3` package and needs torch ≥ 2.10.
+- The backbone blocks use the Pointcept learning-rate recipe: 0.1× LR on the blocks, OneCycle
+  schedule. Without it, training from scratch was unstable.

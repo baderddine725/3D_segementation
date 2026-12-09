@@ -35,7 +35,7 @@ RANGE_NAMES = [b[0] for b in RANGE_BINS]
 
 # Couleur fixe par variante (suit l'entité, jamais le rang)
 VARIANT_COLOR = {"lidar": "#257de0", "concat": "#f47230", "concat_fov": "#00b894", "gated": "#f2a600"}
-VARIANT_LABEL = {"lidar": "LiDAR seul", "concat": "+ DINOv2 (concat)",
+VARIANT_LABEL = {"lidar": "LiDAR only", "concat": "+ DINOv2 (concat)",
                  "concat_fov": "+ DINOv2 + FOV", "gated": "+ DINOv2 (gated)"}
 TEXT, GRID = "#333333", "#dddddd"
 # Palette standard nuScenes-lidarseg (16 classes) pour les cartes sémantiques
@@ -222,8 +222,8 @@ def fig_miou(rows, out: Path, backbone: str):
     _bars(ax, [VARIANT_LABEL.get(r["mode"], r["mode"]) + ("\n(modality dropout)" if "_md" in r["variant"] else "")
                for r in rs], [r["miou"][0] for r in rs], [r["miou"][1] for r in rs],
           [VARIANT_COLOR.get(r["mode"], "#888") for r in rs])
-    ax.set_ylabel("mIoU val (%)")
-    ax.set_title(f"Segmentation 3D nuScenes — backbone {backbone}", color=TEXT, loc="left")
+    ax.set_ylabel("val mIoU (%)")
+    ax.set_title(f"nuScenes 3D semantic segmentation — {backbone} backbone", color=TEXT, loc="left")
     fig.tight_layout()
     fig.savefig(out / f"fig_miou_{backbone}.png")
     plt.close(fig)
@@ -240,12 +240,12 @@ def fig_fov(rows, out: Path, backbone: str):
         vals = [r["in_fov"][0], r["out_fov"][0]]
         ax.bar(x + (i - (len(rs) - 1) / 2) * w, vals, width=w * 0.92,
                color=VARIANT_COLOR.get(r["mode"], "#888"), label=VARIANT_LABEL.get(r["mode"], r["mode"]))
-    ax.set_xticks(x, ["Points vus par une caméra", "Points hors champ"])
-    ax.set_ylabel("mIoU val (%)")
+    ax.set_xticks(x, ["Points seen by a camera", "Points outside camera FOV"])
+    ax.set_ylabel("val mIoU (%)")
     ax.yaxis.grid(True, color=GRID, linewidth=0.6)
     ax.set_axisbelow(True)
     ax.legend(frameon=False)
-    ax.set_title("Où la fusion aide-t-elle ?", color=TEXT, loc="left")
+    ax.set_title("Where does fusion help?", color=TEXT, loc="left")
     fig.tight_layout()
     fig.savefig(out / f"fig_fov_{backbone}.png")
     plt.close(fig)
@@ -262,18 +262,18 @@ def fig_robustness(rows, out: Path, backbone: str):
     for i, r in enumerate(fus):
         c = VARIANT_COLOR.get(r["mode"], "#888")
         ax.plot([r["cam_off"][0], r["miou"][0]], [i, i], color=GRID, linewidth=2, zorder=1)
-        ax.scatter([r["miou"][0]], [i], color=c, s=70, zorder=2, label="avec caméras" if i == 0 else None)
+        ax.scatter([r["miou"][0]], [i], color=c, s=70, zorder=2, label="cameras on" if i == 0 else None)
         ax.scatter([r["cam_off"][0]], [i], facecolor="white", edgecolor=c, linewidth=2, s=70, zorder=2,
-                   label="caméras coupées" if i == 0 else None)
+                   label="cameras off" if i == 0 else None)
     if base:
         ax.axvline(base["miou"][0], color=VARIANT_COLOR["lidar"], linestyle="--", linewidth=1.5,
-                   label="LiDAR seul")
+                   label="LiDAR only")
     ax.set_yticks(y, [r["variant"] for r in fus])
-    ax.set_xlabel("mIoU val (%)")
+    ax.set_xlabel("val mIoU (%)")
     ax.xaxis.grid(True, color=GRID, linewidth=0.6)
     ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=3)
     ax.margins(y=0.3)
-    ax.set_title("Robustesse à la perte des caméras", color=TEXT, loc="left")
+    ax.set_title("Robustness to camera loss", color=TEXT, loc="left")
     fig.tight_layout()
     fig.savefig(out / f"fig_robustness_{backbone}.png")
     plt.close(fig)
@@ -294,12 +294,12 @@ def fig_range(rows, out: Path, backbone: str):
                error_kw={"ecolor": TEXT, "elinewidth": 1}, color=VARIANT_COLOR.get(r["mode"], "#888"),
                label=VARIANT_LABEL.get(r["mode"], r["mode"]) + (" (md)" if "_md" in r["variant"] else ""))
     ax.set_xticks(x, [f"{k}" for k in RANGE_NAMES])
-    ax.set_xlabel("distance au capteur (xy)")
-    ax.set_ylabel("mIoU val (%)")
+    ax.set_xlabel("distance to sensor (xy)")
+    ax.set_ylabel("val mIoU (%)")
     ax.yaxis.grid(True, color=GRID, linewidth=0.6)
     ax.set_axisbelow(True)
     ax.legend(frameon=False, fontsize=8)
-    ax.set_title("Apport de la fusion selon la distance", color=TEXT, loc="left")
+    ax.set_title("Fusion gain vs. distance", color=TEXT, loc="left")
     fig.tight_layout()
     fig.savefig(out / f"fig_range_{backbone}.png")
     plt.close(fig)
@@ -326,8 +326,8 @@ def per_class(groups, out: Path, backbone: str):
     ax.axvline(0, color=TEXT, linewidth=0.8)
     ax.xaxis.grid(True, color=GRID, linewidth=0.6)
     ax.set_axisbelow(True)
-    ax.set_xlabel("Δ IoU (points de %)")
-    ax.set_title(f"Gain par classe : {best_key} vs {base_key}", color=TEXT, loc="left")
+    ax.set_xlabel("Δ IoU (percentage points)")
+    ax.set_title(f"Per-class gain: {best_key} vs {base_key}", color=TEXT, loc="left")
     fig.tight_layout()
     fig.savefig(out / f"fig_per_class_delta_{backbone}.png")
     plt.close(fig)
@@ -352,18 +352,18 @@ def qualitative(runs_dir: Path, groups, out: Path, cache_dir: Path, backbone: st
         fixed = (p_b != gt) & (p_f == gt) & (gt != IGNORE)
         broken = (p_b == gt) & (p_f != gt) & (gt != IGNORE)
         fig, axs = plt.subplots(1, 4, figsize=(18, 4.8))
-        panels = [("Vérité terrain", gt), ("LiDAR seul", p_b), (best_key, p_f)]
+        panels = [("Ground truth", gt), ("LiDAR only", p_b), (best_key, p_f)]
         for ax, (title, lab) in zip(axs[:3], panels):
             col = np.where((lab == IGNORE)[:, None], 0.85, CLASS_RGB[np.minimum(lab, 15)])
             ax.scatter(xy[m, 0], xy[m, 1], c=col[m], s=0.3, linewidths=0)
             ax.set_title(title, color=TEXT)
         axs[3].scatter(xy[m, 0], xy[m, 1], c="#dddddd", s=0.3, linewidths=0)
         axs[3].scatter(xy[m & fixed, 0], xy[m & fixed, 1], c="#00b894", s=1.5, linewidths=0,
-                       label=f"corrigé par la fusion ({fixed.sum()})")
+                       label=f"fixed by fusion ({fixed.sum()})")
         axs[3].scatter(xy[m & broken, 0], xy[m & broken, 1], c="#ec4647", s=1.5, linewidths=0,
-                       label=f"dégradé par la fusion ({broken.sum()})")
+                       label=f"broken by fusion ({broken.sum()})")
         axs[3].legend(frameon=False, loc="lower left", markerscale=6, fontsize=9)
-        axs[3].set_title("Différences", color=TEXT)
+        axs[3].set_title("Differences", color=TEXT)
         for ax in axs:
             ax.set_aspect("equal")
             ax.set_xticks([])
@@ -382,6 +382,8 @@ def curves(runs_dir: Path, out: Path):
     fig, ax = plt.subplots(figsize=(7, 4))
     drawn = False
     for f in sorted(runs_dir.glob("*_s0/log.csv")):
+        if sum(1 for _ in open(f)) < 2:   # run démarré, aucune epoch terminée
+            continue
         data = np.genfromtxt(f, delimiter=",", names=True)
         data = np.atleast_1d(data)
         ok = ~np.isnan(data["val_miou"])
@@ -395,10 +397,10 @@ def curves(runs_dir: Path, out: Path):
         plt.close(fig)
         return
     ax.set_xlabel("epoch")
-    ax.set_ylabel("mIoU val (%)")
+    ax.set_ylabel("val mIoU (%)")
     ax.yaxis.grid(True, color=GRID, linewidth=0.6)
     ax.legend(frameon=False, fontsize=8)
-    ax.set_title("Courbes d'apprentissage (seed 0)", color=TEXT, loc="left")
+    ax.set_title("Learning curves (seed 0)", color=TEXT, loc="left")
     fig.tight_layout()
     fig.savefig(out / "fig_curves.png")
     plt.close(fig)
